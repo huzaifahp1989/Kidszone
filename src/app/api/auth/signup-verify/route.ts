@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasSupabaseServiceRole, supabaseAdmin } from '@/lib/supabase-admin';
 import { ensureUserRecords } from '@/lib/ensure-user-records';
+import { emailAdminNewSignup } from '@/lib/chat-email';
 import { normalizeFamilyEmail } from '@/lib/family-accounts';
 import {
   consumeSignupVerification,
@@ -141,6 +142,23 @@ export async function POST(request: NextRequest) {
       createdUsers.push({ uid, name: single.name, username: single.username, email: familyEmail });
     } else {
       return NextResponse.json({ error: 'Verification data was incomplete.' }, { status: 400 });
+    }
+
+    // Best-effort heads-up to the team. The account already exists, so a failed
+    // notification must never turn a successful signup into an error.
+    if (createdUsers.length > 0) {
+      try {
+        const notified = await emailAdminNewSignup({
+          mode: payload.kind,
+          familyEmail: email,
+          learners: createdUsers.map((u) => ({ name: u.name, username: u.username })),
+        });
+        if (!notified.ok) {
+          console.warn('[signup-verify] signup notification not sent:', notified.error);
+        }
+      } catch (err: any) {
+        console.warn('[signup-verify] signup notification failed:', err?.message || err);
+      }
     }
 
     return NextResponse.json({

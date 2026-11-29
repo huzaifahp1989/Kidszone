@@ -326,3 +326,59 @@ export async function emailWelcomeSignup(input: {
     html,
   });
 }
+
+const DEFAULT_SIGNUP_NOTIFY_EMAIL = 'imediac786@gmail.com';
+
+function getSignupNotifyEmails(): string[] {
+  const raw = process.env.SIGNUP_NOTIFY_EMAIL || DEFAULT_SIGNUP_NOTIFY_EMAIL;
+  return [
+    ...new Set(
+      raw
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => e.includes('@'))
+    ),
+  ];
+}
+
+/**
+ * Internal heads-up sent to the team whenever a new learner (or family)
+ * finishes signup, so new accounts can be greeted and monitored.
+ */
+export async function emailAdminNewSignup(input: {
+  mode: 'single' | 'family';
+  familyEmail: string;
+  learners: { name: string; username: string }[];
+}): Promise<{ ok: boolean; error?: string }> {
+  const admins = getSignupNotifyEmails();
+  if (admins.length === 0) {
+    return { ok: false, error: 'No signup notification email configured' };
+  }
+
+  const appUrl = getAppUrl();
+  const safeEmail = escapeHtml(input.familyEmail);
+  const heading = input.mode === 'family' ? 'New family signup' : 'New signup';
+  const rows = input.learners
+    .map((l) => `<li><strong>${escapeHtml(l.name)}</strong> — ${escapeHtml(l.username)}</li>`)
+    .join('');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;">
+      <h2 style="color: #0f766e;">${heading} on Kids Zone</h2>
+      <p><strong>Email:</strong> <a href="mailto:${safeEmail}">${safeEmail}</a></p>
+      <p><strong>Learner${input.learners.length > 1 ? 's' : ''}:</strong></p>
+      <ul style="color: #374151; line-height: 1.8; margin: 0; padding-left: 20px;">${rows}</ul>
+      <p><strong>Time:</strong> ${new Date().toLocaleString()}</p>
+      <p style="margin-top: 24px;">
+        <a href="${appUrl}" style="background: #0f766e; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; display: inline-block; font-weight: 600;">Open Kids Zone</a>
+      </p>
+    </div>
+  `;
+
+  return sendViaResend({
+    to: admins,
+    subject: `${heading} — ${input.learners.map((l) => l.name).join(', ') || input.familyEmail}`,
+    html,
+    replyTo: input.familyEmail,
+  });
+}
