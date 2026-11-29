@@ -1,4 +1,7 @@
-const DEFAULT_FROM = 'Kids Zone <onboarding@resend.dev>';
+// Must be an address on a domain verified in Resend. Resend's shared
+// `onboarding@resend.dev` sender only delivers to the account owner, so real
+// signups bounce with a 422 unless a verified domain is used.
+const DEFAULT_FROM = 'Kids Zone <noreply@imediaconnect.co.uk>';
 
 function escapeHtml(text: string): string {
   return text
@@ -242,6 +245,10 @@ export async function emailSignupVerificationCode(input: {
   });
 }
 
+/**
+ * Post-signup guide: how to use Kids Zone, the activities kids can take part
+ * in, and how winners are chosen.
+ */
 export async function emailWelcomeSignup(input: {
   to: string;
   learnerNames?: string[];
@@ -260,21 +267,50 @@ export async function emailWelcomeSignup(input: {
       } created for <strong>${names.map(escapeHtml).join(', ')}</strong>.</p>`
     : '';
 
+  const textLink = (path: string, label: string) =>
+    `<p style="margin: 8px 0 0;"><a href="${appUrl}${path}" style="color: #0369a1; font-weight: 600; text-decoration: none;">${label} &rarr;</a></p>`;
+
+  const listStyle = 'color: #374151; line-height: 1.8; margin: 0; padding-left: 20px;';
+  const headingStyle = 'color: #0f172a; margin: 26px 0 8px; font-size: 16px;';
+
   const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto;">
-      <h2 style="color: #0369a1;">Welcome to Kids Zone</h2>
-      <p style="color: #374151; line-height: 1.6;">Assalamu Alaikum, and thank you for signing up.</p>
+    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;">
+      <h2 style="color: #0369a1; margin-bottom: 4px;">Welcome to Kids Zone</h2>
+      <p style="color: #374151; line-height: 1.6;">Assalamu Alaikum, and thank you for signing up. Here is everything you need to get started.</p>
       ${namesLine}
-      <p style="color: #374151; line-height: 1.6;">The quickest way to get started:</p>
-      <ol style="color: #374151; line-height: 1.8;">
-        <li>Open Kids Zone and take today's daily quiz.</li>
-        <li>Play a game or listen to a surah to earn more points.</li>
-        <li>Visit the Reminders page to choose when we should nudge you.</li>
+
+      <h3 style="${headingStyle}">How to use Kids Zone</h3>
+      <ol style="${listStyle}">
+        <li>Sign in any time with your family email and password.</li>
+        <li>Start on the Home dashboard, or open the Menu to browse everything.</li>
+        <li>Take part in activities to earn up to <strong>200 points a day</strong>.</li>
+        <li>Points build your rank, unlock more avatars and enter the prize draws.</li>
+        <li>Parents can follow progress on the Parent Progress page.</li>
       </ol>
-      <p style="color: #374151; line-height: 1.6;">
-        Learners can earn up to 200 points a day, and every point helps them climb the leaderboard.
-      </p>
-      <p style="margin: 24px 0;">
+      ${textLink('/guide', 'See exactly how to earn 200 points a day')}
+
+      <h3 style="${headingStyle}">Activities kids can take part in</h3>
+      <ul style="${listStyle}">
+        <li><strong>Quizzes:</strong> Daily Quiz, Audio Quiz, and the Quran Stories &amp; Fiqh Quiz Challenge.</li>
+        <li><strong>Games:</strong> learning games and memory challenges.</li>
+        <li><strong>Qur'an &amp; learning:</strong> Learn a Surah, Quran Listening (200+ reciters), Duas &amp; the 99 Names, Hifz, Seerah, Stories, Daily Hadith, Arabic words and the Islamic Calendar.</li>
+        <li><strong>Create:</strong> colouring and drawing, the Islamic Story Writer, and the Recording Studio (Qur'an, nasheeds and stories).</li>
+        <li><strong>Good deeds:</strong> Salah tracker, Fitness Challenge, Durood &amp; Dhikr Pledge, and Kids Sadaqah for charity.</li>
+        <li><strong>Rewards:</strong> spin the wheel, customise your avatar, and spend points in the Voucher Shop.</li>
+      </ul>
+      ${textLink('/activities-menu', 'Browse all activities')}
+
+      <h3 style="${headingStyle}">How winners are chosen</h3>
+      <ul style="${listStyle}">
+        <li><strong>Leaderboard:</strong> the more points a learner earns, the higher they climb.</li>
+        <li><strong>Weekly prize draw:</strong> earn more than 150 points in a week to be entered into that week's draw.</li>
+        <li><strong>Weekly stars:</strong> being active on 2, 4 or 6 days in a week earns 1, 2 or 3 stars.</li>
+        <li><strong>Monthly star:</strong> reach 1,000 points in a month.</li>
+        <li><strong>Quarterly prize draw:</strong> collect at least 10 stars in a quarter to be entered, and every extra star gives you more entries.</li>
+      </ul>
+      ${textLink('/leaderboard', 'See the leaderboard')}
+
+      <p style="margin: 26px 0;">
         <a href="${appUrl}" style="background: #0369a1; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; display: inline-block; font-weight: 600;">Open Kids Zone</a>
       </p>
       <p style="color: #6b7280; font-size: 13px; line-height: 1.5;">
@@ -286,7 +322,7 @@ export async function emailWelcomeSignup(input: {
 
   return sendViaResend({
     to: [to],
-    subject: 'Welcome to Kids Zone',
+    subject: 'Welcome to Kids Zone — your guide to activities and prizes',
     html,
   });
 }

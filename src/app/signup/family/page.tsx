@@ -14,6 +14,19 @@ interface Learner {
   madrasahName: string;
 }
 
+/** Best-effort: enable reminder defaults and send the welcome guide. Never blocks signup. */
+async function requestWelcomeEmail(userIds: string[]): Promise<void> {
+  try {
+    await fetch('/api/auth/signup-welcome', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userIds }),
+    });
+  } catch {
+    /* ignore — welcome email is optional */
+  }
+}
+
 export default function FamilySignupPage() {
   const [familyEmail, setFamilyEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -185,6 +198,12 @@ export default function FamilySignupPage() {
 
       setAwaitingCode(false);
       setSuccess(true);
+
+      const uids: string[] = Array.isArray(data?.users)
+        ? data.users.map((u: { uid?: string }) => u?.uid).filter(Boolean)
+        : [];
+      if (uids.length > 0) await requestWelcomeEmail(uids);
+
       window.location.href = '/?welcome=1&family=1';
     } catch (err: any) {
       console.error('Family verification error:', err);

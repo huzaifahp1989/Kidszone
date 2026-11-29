@@ -1,6 +1,44 @@
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { normalizeFamilyEmail, normalizeUsername, parseAge } from '@/lib/family-accounts';
 
+type PgError = { code?: string; message?: string } | null | undefined;
+
+/**
+ * PostgREST reports a column the table does not have as `42703` (Postgres
+ * undefined_column) or, when its schema cache is stale/mismatched, `PGRST204`
+ * ("Could not find the '<col>' column of '<table>'"). The app runs against
+ * several schema revisions, so both must be treated as "drop the column and
+ * retry" rather than a hard failure.
+ */
+function missingColumnName(err: PgError): string | null {
+  const message = String(err?.message || '');
+  const match =
+    message.match(/Could not find the '([^']+)' column/i) ||
+    message.match(/column "([^"]+)" does not exist/i);
+  return match ? match[1] : null;
+}
+
+function isMissingColumnError(err: PgError): boolean {
+  if (!err) return false;
+  return err.code === '42703' || err.code === 'PGRST204' || missingColumnName(err) !== null;
+}
+
+/** Runs a write, retrying without any column the target table does not have. */
+async function writeSkippingUnknownColumns(
+  write: (payload: Record<string, unknown>) => PromiseLike<{ error: PgError }>,
+  payload: Record<string, unknown>
+): Promise<{ error: PgError }> {
+  const next = { ...payload };
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const { error } = await write(next);
+    if (!error) return { error: null };
+    const column = missingColumnName(error);
+    if (!isMissingColumnError(error) || !column || !(column in next)) return { error };
+    delete next[column];
+  }
+  return { error: { message: 'Write failed: too many unknown columns.' } };
+}
+
 function isPlaceholderName(name: string | null | undefined): boolean {
   if (!name) return true;
   const trimmed = name.trim();
@@ -59,15 +97,11 @@ export async function ensureUserRecords(userId: string): Promise<EnsureUserRecor
         .maybeSingle(),
       supabaseAdmin.from('users_points').select('user_id').eq('user_id', uid).maybeSingle(),
     ]);
-    const hasContactNumber = Boolean(
-      userProbe.data?.contact_number || userProbe.data?.contactnumber || userProbe.data?.contactNumber
-    );
     if (
       !userProbe.error &&
       !pointsProbe.error &&
       userProbe.data?.uid &&
-      pointsProbe.data?.user_id &&
-      hasContactNumber
+      pointsProbe.data?.user_id
     ) {
       return { ok: true, userId: uid, createdUser: false, createdPoints: false };
     }
@@ -152,33 +186,10 @@ export async function ensureUserRecords(userId: string): Promise<EnsureUserRecor
       insertPayload.contactNumber = metaContactNumber;
     }
 
-    let insertUserErr = (await supabaseAdmin.from('users').upsert(insertPayload, { onConflict: 'uid' })).error;
-
-    if (insertUserErr?.code === '42703') {
-      const { username: _u, family_email: _f, city: _c, contact_number: _cn, contactnumber: _cn2, contactNumber: _cn3, ...legacyPayload } = insertPayload;
-      insertUserErr = (await supabaseAdmin.from('users').upsert(legacyPayload, { onConflict: 'uid' })).error;
-      if (!insertUserErr && metaContactNumber) {
-        for (const column of ['contact_number', 'contactnumber', 'contactNumber'] as const) {
-          const contactErr = (await supabaseAdmin.from('users').update({ [column]: metaContactNumber }).eq('uid', uid)).error;
-          if (!contactErr || contactErr.code !== '42703') break;
-        }
-      }
-      if (!insertUserErr && metaCity) {
-        for (const col of ['city', 'town', 'location'] as const) {
-          const cityErr = (await supabaseAdmin.from('users').update({ [col]: metaCity }).eq('uid', uid)).error;
-          if (!cityErr || cityErr.code !== '42703') break;
-        }
-      }
-    } else if (!insertUserErr && metaCity) {
-      // city may be missing from schema on some envs — ignore 42703
-      const cityErr = (await supabaseAdmin.from('users').update({ city: metaCity }).eq('uid', uid)).error;
-      if (cityErr?.code === '42703') {
-        for (const col of ['town', 'location'] as const) {
-          const alt = (await supabaseAdmin.from('users').update({ [col]: metaCity }).eq('uid', uid)).error;
-          if (!alt || alt.code !== '42703') break;
-        }
-      }
-    }
+    const { error: insertUserErr } = await writeSkippingUnknownColumns(
+      (payload) => supabaseAdmin.from('users').upsert(payload, { onConflict: 'uid' }),
+      insertPayload
+    );
 
     if (insertUserErr) {
       console.error('[ensureUserRecords] users insert failed:', insertUserErr.message);
@@ -205,7 +216,7 @@ export async function ensureUserRecords(userId: string): Promise<EnsureUserRecor
     if (!existingUser.username && metaUsername) {
       patch.username = metaUsername;
     }
-    if (!existingUser.contact_number && !existingUser.contactnumber && !existingUser.contactNumber && metaContactNumber) {
+    if (metaContactNumber) {
       patch.contact_number = metaContactNumber;
       patch.contactnumber = metaContactNumber;
       patch.contactNumber = metaContactNumber;
@@ -216,18 +227,12 @@ export async function ensureUserRecords(userId: string): Promise<EnsureUserRecor
       patch.age = metaAge;
     }
     if (Object.keys(patch).length > 0) {
-      const { error: patchErr } = await supabaseAdmin.from('users').update(patch).eq('uid', uid);
-      if (patchErr?.code === '42703') {
-        const { username: _u, family_email: _f, contact_number: _cn, contactnumber: _cn2, contactNumber: _cn3, ...legacyPatch } = patch;
-        if (Object.keys(legacyPatch).length > 0) {
-          await supabaseAdmin.from('users').update(legacyPatch).eq('uid', uid);
-        }
-        if (metaContactNumber) {
-          for (const column of ['contact_number', 'contactnumber', 'contactNumber'] as const) {
-            const contactErr = (await supabaseAdmin.from('users').update({ [column]: metaContactNumber }).eq('uid', uid)).error;
-            if (!contactErr || contactErr.code !== '42703') break;
-          }
-        }
+      const { error: patchErr } = await writeSkippingUnknownColumns(
+        (payload) => supabaseAdmin.from('users').update(payload).eq('uid', uid),
+        patch
+      );
+      if (patchErr) {
+        console.warn('[ensureUserRecords] users update failed:', patchErr.message);
       }
     }
   }
