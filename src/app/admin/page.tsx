@@ -995,6 +995,12 @@ export default function AdminPanel() {
             Weekly Winners
           </button>
           <button
+            onClick={() => router.push('/admin/draw-audit')}
+            className="px-5 py-2.5 rounded-lg font-bold transition bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-sky-300 flex items-center gap-2 whitespace-nowrap"
+          >
+            Draw Audit
+          </button>
+          <button
             onClick={() => router.push('/admin/teams')}
             className="px-5 py-2.5 rounded-lg font-bold transition bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-teal-300 flex items-center gap-2 whitespace-nowrap"
           >

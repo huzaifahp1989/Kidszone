@@ -1,4 +1,6 @@
 export const WEEKLY_DRAW_MIN_POINTS = 150;
+/** A learner within this many points of the weekly draw threshold is "close" (near-miss nudge). */
+export const WEEKLY_DRAW_NEAR_MISS_POINTS = 30;
 export const MONTHLY_STAR_MIN_POINTS = 1000;
 export const MAX_WEEKLY_STARS = 3;
 export const QUARTERLY_DRAW_MIN_STARS = 10;

@@ -57,6 +57,18 @@ export default function AdminWeeklyWinnersPage() {
   const [monthlyAgeBracket, setMonthlyAgeBracket] = React.useState<MonthlyWinnerAgeBracket>('8-10');
   const [monthlyCity, setMonthlyCity] = React.useState('');
   const [syncMonthly, setSyncMonthly] = React.useState(false);
+  const [notifyWinner, setNotifyWinner] = React.useState(true);
+  const [actor, setActor] = React.useState('');
+
+  React.useEffect(() => {
+    const saved = localStorage.getItem('adminActor') || '';
+    if (saved) setActor(saved);
+  }, []);
+
+  const updateActor = (value: string) => {
+    setActor(value);
+    localStorage.setItem('adminActor', value);
+  };
 
   React.useEffect(() => {
     const trimmed = learnerQuery.trim();
@@ -101,6 +113,7 @@ export default function AdminWeeklyWinnersPage() {
   const clearLearner = () => {
     setLinkedLearner(null);
     setSyncMonthly(false);
+    setNotifyWinner(true);
   };
 
   const load = React.useCallback(async () => {
@@ -151,15 +164,17 @@ export default function AdminWeeklyWinnersPage() {
           winnerName: winnerName.trim(),
           madrasahName: madrasahName.trim(),
           weekStartDate: weekDate,
+          actor: actor.trim(),
+          ...(linkedLearner ? { userId: linkedLearner.uid } : {}),
           ...(linkedLearner && syncMonthly
             ? {
-                userId: linkedLearner.uid,
                 syncMonthly: true,
                 firstName: firstNameOf(winnerName) || firstNameOf(linkedLearner.name),
                 ageBracket: monthlyAgeBracket,
                 city: monthlyCity.trim(),
               }
             : {}),
+          ...(linkedLearner && notifyWinner ? { notifyWinner: true } : {}),
         }),
       });
       const data = await res.json();
@@ -175,11 +190,19 @@ export default function AdminWeeklyWinnersPage() {
       setMadrasahName('');
       setLinkedLearner(null);
       setSyncMonthly(false);
+      setNotifyWinner(true);
       setMonthlyCity('');
 
       let summary = `Added ${data.winner.winner_name} for week of ${formatWeekLabel(data.winner.week_start_date)}`;
       if (data.monthlyWinner) {
         summary += ` and added to the ${formatMonthlyWinnerMonth(String(data.monthlyWinner.month_key))} Monthly winners page (leaderboard tick enabled)`;
+      }
+      if (data.notifyResult) {
+        if (data.notifyResult.sent) {
+          summary += `. Congratulations email sent to ${data.notifyResult.recipients.join(', ')}`;
+        } else if (data.notifyResult.error) {
+          summary += `. Winner email not sent: ${data.notifyResult.error}`;
+        }
       }
       setMessage(summary);
       if (data.monthlyError) setError(data.monthlyError);
@@ -194,10 +217,13 @@ export default function AdminWeeklyWinnersPage() {
     if (!window.confirm('Remove this winner entry?')) return;
     setError(null);
     try {
-      const res = await fetch(`/api/admin/weekly-winners?id=${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: adminHeaders,
-      });
+      const res = await fetch(
+        `/api/admin/weekly-winners?id=${encodeURIComponent(id)}${actor.trim() ? `&actor=${encodeURIComponent(actor.trim())}` : ''}`,
+        {
+          method: 'DELETE',
+          headers: adminHeaders,
+        }
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Could not delete');
       setWinners((prev) => prev.filter((w) => w.id !== id));
@@ -347,6 +373,18 @@ export default function AdminWeeklyWinnersPage() {
                   <label className="flex items-start gap-2">
                     <input
                       type="checkbox"
+                      checked={notifyWinner}
+                      onChange={(e) => setNotifyWinner(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span className="text-sm text-slate-700">
+                      Email the winner and their parent a congratulations message
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
                       checked={syncMonthly}
                       onChange={(e) => setSyncMonthly(e.target.checked)}
                       className="mt-1"
@@ -386,6 +424,19 @@ export default function AdminWeeklyWinnersPage() {
                 </div>
               )}
             </div>
+
+            <label className="block md:col-span-2">
+              <span className="mb-1 block text-sm font-semibold text-slate-700">Your name (for the audit log)</span>
+              <input
+                value={actor}
+                onChange={(e) => updateActor(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                placeholder="e.g. Huzaifah"
+              />
+              <span className="mt-1 block text-xs text-slate-500">
+                Saved on this device and recorded against each winner you add or remove.
+              </span>
+            </label>
 
             <div className="md:col-span-2 flex justify-end">
               <Button type="submit" disabled={saving || setupRequired}>

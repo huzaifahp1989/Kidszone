@@ -11,12 +11,14 @@ import {
   getWeeklyDrawPointsRemaining,
   isEligibleForWeeklyDraw,
   WEEKLY_DRAW_MIN_POINTS,
+  WEEKLY_DRAW_NEAR_MISS_POINTS,
 } from '@/lib/leaderboard-rules';
 import { POINTS_DAILY_CAP } from '@/lib/points-policy';
 import { MAX_WEEKLY_SCORE } from '@/lib/weekly-score-core';
 import { getKidLevelTitle } from '@/lib/level-names';
 import { RecordAndEarnBanner } from '@/components/RecordAndEarnBanner';
 import { Modal } from '@/components';
+import { HowWinnersAreChosen, type WinnersProgress } from '@/components/HowWinnersAreChosen';
 import {
   formatWeekLabel,
   groupWinnersByWeek,
@@ -88,6 +90,8 @@ export default function LeaderboardClient() {
   const [winnersOpen, setWinnersOpen] = useState(false);
   const [winners, setWinners] = useState<WeeklyWinnerAnnouncement[]>([]);
   const [winnersLoading, setWinnersLoading] = useState(false);
+  const [lastWinnerName, setLastWinnerName] = useState<string | null>(null);
+  const [quarterlyStars, setQuarterlyStars] = useState<number | null>(null);
 
   const loadWinners = useCallback(async () => {
     try {
@@ -134,6 +138,7 @@ export default function LeaderboardClient() {
       if (!res.ok || !Array.isArray(json.entries)) return;
 
       setEntries(json.entries as Entry[]);
+      setLastWinnerName(String(json?.lastWinner?.name || '').trim() || null);
     } catch (err) {
       const isAbort = (err as any)?.name === 'AbortError';
       if (!isAbort) console.error('Leaderboard load error:', err);
@@ -246,6 +251,65 @@ export default function LeaderboardClient() {
     const remainingPoints = getWeeklyDrawPointsRemaining(currentUserWeeklyPoints);
     return { qualified, remainingPoints };
   }, [currentUserWeeklyPoints]);
+
+  // Feature: near-miss nudge — how many points a signed-in learner is short of the draw.
+  const nearMissPoints =
+    drawStatus && !drawStatus.qualified && drawStatus.remainingPoints <= WEEKLY_DRAW_NEAR_MISS_POINTS
+      ? drawStatus.remainingPoints
+      : 0;
+
+  const shareNearMissOnWhatsApp = useCallback(() => {
+    if (nearMissPoints <= 0) return;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const points = `${nearMissPoints} point${nearMissPoints === 1 ? '' : 's'}`;
+    const text = `🏆 I'm only ${points} away from this week's Kids Zone winners draw. Just a little more to go! ${origin}/leaderboard`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  }, [nearMissPoints]);
+
+  useEffect(() => {
+    const uid = String(profile?.uid || '').trim();
+    if (!uid) {
+      setQuarterlyStars(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/rewards/stars?userId=${encodeURIComponent(uid)}`, { cache: 'no-store' });
+        const json = await res.json();
+        if (!cancelled && res.ok) setQuarterlyStars(Number(json?.starsThisQuarter ?? 0));
+      } catch {
+        if (!cancelled) setQuarterlyStars(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.uid]);
+
+  const qualifiedCount = useMemo(
+    () => entries.filter((entry) => entry.drawEligible === true).length,
+    [entries]
+  );
+
+  const winnersProgress = useMemo<WinnersProgress | null>(() => {
+    if (!profile?.uid) return null;
+    return {
+      weeklyQualified: drawStatus?.qualified ?? false,
+      pointsToDraw: drawStatus?.remainingPoints ?? WEEKLY_DRAW_MIN_POINTS + 1,
+      activeDays: myRow?.weeklyScore ?? 0,
+      weeklyStars: myWeeklyStars,
+      monthlyPoints: currentUserMonthlyPoints,
+      quarterlyStars,
+    };
+  }, [
+    profile?.uid,
+    drawStatus,
+    myRow?.weeklyScore,
+    myWeeklyStars,
+    currentUserMonthlyPoints,
+    quarterlyStars,
+  ]);
 
   const isYou = (uid: string) => uid === profile?.uid;
   const isMonthly = activeTab === 'monthly';
@@ -455,6 +519,13 @@ export default function LeaderboardClient() {
           </div>
         )}
 
+        <HowWinnersAreChosen
+          qualifiedCount={qualifiedCount}
+          lastWinnerName={lastWinnerName}
+          progress={winnersProgress}
+          showLive={!isMonthly && !isLifetime}
+        />
+
         <div className="text-center">
           <div className="flex flex-wrap items-center justify-center gap-3">
             <a
@@ -480,7 +551,11 @@ export default function LeaderboardClient() {
         {!isMonthly && !isLifetime && drawStatus ? (
           <div
             className={`rounded-2xl border p-5 text-center ${
-              drawStatus.qualified ? 'border-amber-200 bg-amber-50' : 'border-teal-200 bg-teal-50'
+              drawStatus.qualified
+                ? 'border-amber-200 bg-amber-50'
+                : nearMissPoints > 0
+                  ? 'border-amber-300 bg-amber-50'
+                  : 'border-teal-200 bg-teal-50'
             }`}
           >
             <p className="text-base font-bold text-teal-900 md:text-lg">
@@ -488,6 +563,22 @@ export default function LeaderboardClient() {
                 ? `You earned above ${WEEKLY_DRAW_MIN_POINTS} points this week. You are entered into the winners draw.`
                 : `Earn ${drawStatus.remainingPoints} more point${drawStatus.remainingPoints === 1 ? '' : 's'} this week to enter the winners draw (need above ${WEEKLY_DRAW_MIN_POINTS}).`}
             </p>
+            {nearMissPoints > 0 ? (
+              <div className="mt-4">
+                <p className="text-sm font-black text-amber-800">
+                  So close! Only {nearMissPoints} point{nearMissPoints === 1 ? '' : 's'} from this week’s draw. 🏆
+                </p>
+                <button
+                  type="button"
+                  onClick={shareNearMissOnWhatsApp}
+                  className="mt-3 inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#1da851]"
+                  aria-label="Remind me on WhatsApp"
+                >
+                  <MessageCircle size={18} />
+                  Remind me on WhatsApp
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -862,6 +953,11 @@ export default function LeaderboardClient() {
               ))}
             </div>
           )}
+          <div className="mt-5 text-center">
+            <Link href="/draw-history" className="text-sm font-bold text-teal-700 hover:underline">
+              See full draw history →
+            </Link>
+          </div>
         </Modal>
       </div>
     </div>

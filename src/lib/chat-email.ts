@@ -382,3 +382,56 @@ export async function emailAdminNewSignup(input: {
     replyTo: input.familyEmail,
   });
 }
+
+/**
+ * Congratulates a weekly winner and their parent. Sent after an admin
+ * confirms the winner in the Weekly Winners admin page. The learner is
+ * pointed to their profile to see the certificate they have been awarded.
+ */
+export async function emailWinnerAnnouncement(input: {
+  to: string[];
+  winnerName: string;
+  weekLabel?: string;
+  madrasahName?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  const recipients = [...new Set(input.to.map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))];
+  if (recipients.length === 0) {
+    return { ok: false, error: 'No winner email available' };
+  }
+
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || getAppUrl()).replace(/\/+$/, '');
+  const certificateUrl = `${appUrl}/profile`;
+  const leaderboardUrl = `${appUrl}/leaderboard`;
+  const safeName = escapeHtml(input.winnerName);
+  const weekLine = input.weekLabel ? `<p style="color: #374151;">Week of <strong>${escapeHtml(input.weekLabel)}</strong></p>` : '';
+  const madrasahLine = input.madrasahName?.trim()
+    ? `<p style="color: #374151;">Madrasah: <strong>${escapeHtml(input.madrasahName.trim())}</strong></p>`
+    : '';
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; color: #1f2937;">
+      <h2 style="color: #b45309;">🏆 Congratulations ${safeName}!</h2>
+      <p style="color: #374151; line-height: 1.6;">
+        You are a winner of the week on Kids Zone. Well done for taking part and earning your place in the draw.
+      </p>
+      ${weekLine}
+      ${madrasahLine}
+      <p style="color: #374151; line-height: 1.6;">
+        Your certificate has been added to your profile. Keep learning to earn more stars and enter the next draw.
+      </p>
+      <p style="margin: 24px 0;">
+        <a href="${certificateUrl}" style="background: #b45309; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; display: inline-block; font-weight: 600;">View my certificate</a>
+      </p>
+      <p style="color: #374151; line-height: 1.6;">
+        See how winners are chosen and check the board: <a href="${leaderboardUrl}" style="color: #0369a1;">${leaderboardUrl}</a>
+      </p>
+      <p style="color: #6b7280; font-size: 13px; margin-top: 24px;">— The Kids Zone team</p>
+    </div>
+  `;
+
+  return sendViaResend({
+    to: recipients,
+    subject: `🏆 Congratulations — you are a Kids Zone winner of the week!`,
+    html,
+  });
+}
