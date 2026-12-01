@@ -16,7 +16,6 @@ import {
 import { POINTS_DAILY_CAP } from '@/lib/points-policy';
 import { MAX_WEEKLY_SCORE } from '@/lib/weekly-score-core';
 import { getKidLevelTitle } from '@/lib/level-names';
-import { RecordAndEarnBanner } from '@/components/RecordAndEarnBanner';
 import { Modal } from '@/components';
 import { HowWinnersAreChosen, type WinnersProgress } from '@/components/HowWinnersAreChosen';
 import {
@@ -343,7 +342,6 @@ export default function LeaderboardClient() {
   return (
     <div className="min-h-screen bg-teal-50 pattern-islamic">
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:space-y-8">
-        <RecordAndEarnBanner />
         <div className="space-y-4 text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#fbbf24]/30 bg-[#fffbeb] px-4 py-2">
             <Trophy size={16} className="text-[#f59e0b]" />
